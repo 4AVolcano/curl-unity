@@ -127,7 +127,11 @@ static void test_multi_handle(void) {
 int main(void) {
     printf("=== libcurl_unity smoke test ===\n\n");
 
-    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURLcode rc = curl_global_init(CURL_GLOBAL_DEFAULT);
+    if (rc != CURLE_OK) {
+        fprintf(stderr, "FAIL: curl_global_init returned %d\n", (int)rc);
+        return 1;
+    }
 
     test_version();
     test_easy_handle();
