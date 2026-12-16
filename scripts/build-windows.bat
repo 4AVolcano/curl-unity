@@ -11,7 +11,7 @@ REM   --clean              Clean build directory before building
 REM   --win-min <hex>      Minimum Windows version (default: 0x0601 = Win7 SP1)
 REM
 REM Prerequisites:
-REM   Visual Studio 2017+ (C++ desktop workload)
+REM   Visual Studio 2022 for Windows 7 (CI: MSVC 14.44, SDK 10.0.22621.0)
 REM   CMake, Ninja, Perl (for OpenSSL), Git
 REM ============================================================
 setlocal enabledelayedexpansion
@@ -68,6 +68,10 @@ if "%ARCH%"=="x64" (
 )
 
 set "PREFIX=%PROJECT_ROOT%\build\%PLATFORM%\install"
+REM Build every Release target with /MT, including the libraries linked into the DLL.
+set "CMAKE_CRT=-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"
+REM Reuse only a verified /MT build from the same Windows toolchain.
+set "CRT_STAMP=%PREFIX%\.static-crt"
 
 REM ============================================================
 REM Parse options
@@ -93,6 +97,7 @@ echo ========================================
 echo   libcurl Windows build
 echo   Arch: %ARCH% (%PLATFORM%)
 echo   Min:  %WIN_MIN_VER%
+echo   MSVC: %VCToolsVersion%  SDK: %WindowsSDKVersion%
 echo   Root: %PROJECT_ROOT%
 echo ========================================
 
@@ -104,10 +109,19 @@ if "%CLEAN%"=="1" (
 if not exist "%PREFIX%\lib" mkdir "%PREFIX%\lib"
 if not exist "%PREFIX%\include" mkdir "%PREFIX%\include"
 
+REM Old /MT stamps were empty. Invalidate them and any mismatched archives.
+set "BUILD_ID=%VCToolsVersion%-%WindowsSDKVersion%-%WIN_MIN_VER%"
+set "CACHED_ID="
+if exist "%CRT_STAMP%" set /p "CACHED_ID=" < "%CRT_STAMP%"
+if not "%CACHED_ID%"=="%BUILD_ID%" if exist "%CRT_STAMP%" (
+    del /q "%CRT_STAMP%"
+    if exist "%CRT_STAMP%" goto :error
+)
+
 REM ============================================================
 REM Build zlib
 REM ============================================================
-if exist "%PREFIX%\lib\zs.lib" (
+if exist "%CRT_STAMP%" if exist "%PREFIX%\lib\zs.lib" (
     echo [SKIP] zlib already built
     goto :build_openssl
 )
@@ -123,6 +137,7 @@ if exist "%ZLIB_BUILD%" rd /s /q "%ZLIB_BUILD%"
 
 cmake -B "%ZLIB_BUILD%" -S "%DEPS_SRC%\zlib" -G Ninja ^
     -DCMAKE_BUILD_TYPE=Release ^
+    %CMAKE_CRT% ^
     -DCMAKE_INSTALL_PREFIX="%PREFIX%" ^
     -DCMAKE_C_FLAGS="/D_WIN32_WINNT=%WIN_MIN_VER%" ^
     -DBUILD_SHARED_LIBS=OFF
@@ -140,7 +155,7 @@ REM ============================================================
 REM Build OpenSSL
 REM ============================================================
 :build_openssl
-if exist "%PREFIX%\lib\libssl.lib" if exist "%PREFIX%\lib\libcrypto.lib" (
+if exist "%CRT_STAMP%" if exist "%PREFIX%\lib\libssl.lib" if exist "%PREFIX%\lib\libcrypto.lib" (
     echo [SKIP] OpenSSL already built
     goto :build_nghttp2
 )
@@ -156,6 +171,7 @@ if exist "%OPENSSL_BUILD%" rd /s /q "%OPENSSL_BUILD%"
 mkdir "%OPENSSL_BUILD%"
 pushd "%OPENSSL_BUILD%"
 
+REM OpenSSL's VC targets already use /MT /Zl for no-shared builds.
 perl "%DEPS_SRC%\openssl\Configure" %OPENSSL_TARGET% ^
     --prefix=%PREFIX% ^
     --libdir=lib ^
@@ -185,7 +201,7 @@ REM ============================================================
 REM Build nghttp2
 REM ============================================================
 :build_nghttp2
-if exist "%PREFIX%\lib\nghttp2.lib" (
+if exist "%CRT_STAMP%" if exist "%PREFIX%\lib\nghttp2.lib" (
     echo [SKIP] nghttp2 already built
     goto :build_nghttp3
 )
@@ -201,8 +217,11 @@ REM nghttp2: ENABLE_LIB_ONLY mode does not need nested submodules
 set "NGHTTP2_BUILD=%PROJECT_ROOT%\build\%PLATFORM%\nghttp2"
 if exist "%NGHTTP2_BUILD%" rd /s /q "%NGHTTP2_BUILD%"
 
+REM nghttp2 sets a CMake 3.14 policy baseline, before MSVC_RUNTIME_LIBRARY.
 cmake -B "%NGHTTP2_BUILD%" -S "%DEPS_SRC%\nghttp2" -G Ninja ^
     -DCMAKE_BUILD_TYPE=Release ^
+    -DCMAKE_POLICY_DEFAULT_CMP0091=NEW ^
+    %CMAKE_CRT% ^
     -DCMAKE_INSTALL_PREFIX="%PREFIX%" ^
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON ^
     -DCMAKE_C_FLAGS="/D_WIN32_WINNT=%WIN_MIN_VER%" ^
@@ -224,7 +243,7 @@ REM ============================================================
 REM Build nghttp3
 REM ============================================================
 :build_nghttp3
-if exist "%PREFIX%\lib\nghttp3.lib" (
+if exist "%CRT_STAMP%" if exist "%PREFIX%\lib\nghttp3.lib" (
     echo [SKIP] nghttp3 already built
     goto :build_ngtcp2
 )
@@ -242,6 +261,7 @@ if exist "%NGHTTP3_BUILD%" rd /s /q "%NGHTTP3_BUILD%"
 
 cmake -B "%NGHTTP3_BUILD%" -S "%DEPS_SRC%\nghttp3" -G Ninja ^
     -DCMAKE_BUILD_TYPE=Release ^
+    %CMAKE_CRT% ^
     -DCMAKE_INSTALL_PREFIX="%PREFIX%" ^
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON ^
     -DCMAKE_C_FLAGS="/D_WIN32_WINNT=%WIN_MIN_VER%" ^
@@ -263,7 +283,7 @@ REM ============================================================
 REM Build ngtcp2
 REM ============================================================
 :build_ngtcp2
-if exist "%PREFIX%\lib\ngtcp2.lib" (
+if exist "%CRT_STAMP%" if exist "%PREFIX%\lib\ngtcp2.lib" (
     echo [SKIP] ngtcp2 already built
     goto :build_curl
 )
@@ -281,6 +301,7 @@ if exist "%NGTCP2_BUILD%" rd /s /q "%NGTCP2_BUILD%"
 
 cmake -B "%NGTCP2_BUILD%" -S "%DEPS_SRC%\ngtcp2" -G Ninja ^
     -DCMAKE_BUILD_TYPE=Release ^
+    %CMAKE_CRT% ^
     -DCMAKE_INSTALL_PREFIX="%PREFIX%" ^
     -DCMAKE_PREFIX_PATH="%PREFIX%" ^
     -DOPENSSL_ROOT_DIR="%PREFIX%" ^
@@ -308,7 +329,7 @@ REM ============================================================
 REM cache 命中时 libcurl.lib 已存在, 且依赖 (openssl/nghttp2/nghttp3/ngtcp2) 因为
 REM 共用 actions/cache key (submodule hash + 脚本 hash) 一起失效/恢复, libcurl.lib
 REM 的存在意味着依赖也是匹配版本, 安全跳过重编。
-if exist "%PREFIX%\lib\libcurl.lib" (
+if exist "%CRT_STAMP%" if exist "%PREFIX%\lib\libcurl.lib" (
     echo [SKIP] libcurl already built
     goto :build_bridge
 )
@@ -329,6 +350,7 @@ if exist "%CURL_BUILD%" rd /s /q "%CURL_BUILD%"
 
 cmake -B "%CURL_BUILD%" -S "%CURL_SRC%" -G Ninja ^
     -DCMAKE_BUILD_TYPE=Release ^
+    %CMAKE_CRT% ^
     -DCMAKE_INSTALL_PREFIX="%PREFIX%" ^
     -DCMAKE_PREFIX_PATH="%PREFIX%" ^
     -DOPENSSL_ROOT_DIR="%PREFIX%" ^
@@ -389,7 +411,7 @@ echo.
 set "DLL_OUT=%OUTPUT_DIR%\Windows\%OUTPUT_ARCH%"
 if not exist "%DLL_OUT%" mkdir "%DLL_OUT%"
 
-cl /O2 /LD /MD ^
+cl /O2 /LD /MT ^
     /D_WIN32_WINNT=%WIN_MIN_VER% ^
     /I"%PREFIX%\include" ^
     "%BRIDGE_SRC%" ^
@@ -408,6 +430,19 @@ cl /O2 /LD /MD ^
     "%PREFIX%\lib\zs.lib" ^
     ws2_32.lib crypt32.lib advapi32.lib bcrypt.lib user32.lib iphlpapi.lib
 if errorlevel 1 goto :error
+
+REM A runner with the VC redistributable installed can pass smoke tests even with /MD.
+set "DEPENDENTS=%PROJECT_ROOT%\build\%PLATFORM%\dependents.txt"
+dumpbin /nologo /dependents "%DLL_OUT%\libcurl_unity.dll" > "%DEPENDENTS%"
+if errorlevel 1 goto :error
+type "%DEPENDENTS%"
+findstr /i /r /c:"^ *VCRUNTIME" /c:"^ *MSVCP" /c:"^ *MSVCR" /c:"^ *UCRTBASE" /c:"^ *api-ms-win-crt-" "%DEPENDENTS%"
+if errorlevel 2 goto :error
+if not errorlevel 1 (
+    echo [ERROR] Unexpected dynamic CRT dependency in libcurl_unity.dll
+    goto :error
+)
+> "%CRT_STAMP%" echo %BUILD_ID%
 
 REM Clean intermediate files (keep .lib for linking)
 del /q "%DLL_OUT%\curl_unity_bridge.obj" 2>nul

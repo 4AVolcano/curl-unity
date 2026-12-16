@@ -106,7 +106,7 @@ curl-unity/
 
 - **macOS/iOS/Android**: macOS (Apple Silicon), Xcode 15+, CMake, Ninja
 - **Android**: 另需 Android NDK (通过 ANDROID_NDK_HOME 或自动探测)
-- **Windows**: Windows 上用 MSVC 编译 (VS 2017+, CMake, Ninja, Perl)
+- **Windows** 使用 VS 2022（MSVC 14.44、Windows SDK 10.0.22621.0）、CMake、Ninja、Perl 和 NASM。目标系统为 Windows 7 SP1 及以上，插件静态链接 CRT。
 
 ### 快速开始
 
