@@ -86,14 +86,14 @@ xcode-select --install
 
 #### Windows
 
-推荐在 Windows 机器上使用 **Visual Studio 2019+** 原生编译（MSVC）。原因：
+推荐在 Windows 机器上使用 **Visual Studio 2022** 原生编译（MSVC）。
 
 - Unity IL2CPP 在 Windows 上使用 MSVC 工具链，MinGW 编译的 DLL 会混用不同的 CRT，可能导致堆内存管理等问题
 - MSVC 编译的产物兼容性和稳定性更好
 
 所需环境：
 
-- **Visual Studio 2022**（或 2019），安装"使用 C++ 的桌面开发"工作负载
+- **Visual Studio 2022**，安装“使用 C++ 的桌面开发”工作负载。与 CI 一致的配置为 MSVC v143 14.44 和 Windows SDK 10.0.22621.0。
 - **Perl**（编译 OpenSSL 需要，推荐 Strawberry Perl）
 - **NASM**（OpenSSL 汇编优化需要）
 - **CMake** + **Ninja**（可通过 VS Installer 安装）
@@ -629,9 +629,8 @@ xcodebuild -create-xcframework \
 ### 5.3 Windows
 
 **目标架构**：x86_64 (64位) + x86 (32位)
-**产物格式**：`libcurl.dll`（单文件，依赖已静态链接）
 
-推荐在 Windows 上使用 MSVC 原生编译，分别编译 64 位和 32 位版本。
+**Unity 插件** 位于 `output/Windows/{x86_64,x86}/libcurl_unity.dll`。在仓库根目录分别运行 `scripts\build-windows-x64.bat` 和 `scripts\build-windows-x86.bat`。下方手动编译示例仅构建独立的 `libcurl.dll`，未包含 Unity bridge。
 
 #### 5.3.1 MSVC 原生编译（推荐）
 
@@ -799,8 +798,8 @@ cmake -B $PROJECT_ROOT/build/$PLATFORM/nghttp2 -S $DEPS_SRC/nghttp2 -G Ninja \
 
 #### 5.3.3 Windows 特殊注意事项
 
-- **最低 Windows 版本**：默认 Windows 7 SP1 (`_WIN32_WINNT=0x0601`)，与 Unity 2022 支持的最低 Windows 版本对齐。可通过 `--win-min` 参数调整。libcurl 硬性要求最低 Windows Vista (0x0600)。
-- **CRT 链接**：libcurl 动态库应使用动态 CRT（`/MD`，CMake 默认），不要使用静态 CRT（`/MT`）。CMake 变量：`-DCURL_STATIC_CRT=OFF`（默认即 OFF）。
+- **最低 Windows 版本** 默认为 Windows 7 SP1（`_WIN32_WINNT=0x0601`）。[VS 2026 已停止支持以 Windows 7 为目标](https://learn.microsoft.com/en-us/cpp/overview/supported-platforms-visual-cpp?view=msvc-170)，仅设置 `--win-min` 无法恢复工具链支持。
+- **CRT 链接** 使用 `/MT` 将运行库静态链接到 Unity 插件中。更新 CRT 需要重新构建插件。CI 对最终 DLL 检查动态 CRT 依赖、PE 版本和 Windows 7 系统函数导入。
 - **Winsock**：libcurl 在 Windows 上依赖 `ws2_32.lib` 和 `crypt32.lib`，CMake 会自动处理。
 - **32 位必要性**：虽然现代 Windows 系统绝大多数是 64 位，但部分用户可能以 32 位模式运行 Unity 应用。建议同时提供 x86 和 x64 两个版本。Unity 会根据 Player Settings 中的 Architecture 设置自动选择。
 
