@@ -81,6 +81,16 @@ static void test_easy_handle(void) {
     rc = curl_unity_setopt_string(easy, 10002, "https://example.com");
     CHECK(rc == CURLE_OK, "setopt_string(URL) rc=%d", rc);
 
+    /* CURLOPT_PROTOCOLS_STR checks the protocols compiled into libcurl. */
+    rc = curl_unity_setopt_string(easy, CURLOPT_PROTOCOLS_STR, "http,https");
+    CHECK(rc == CURLE_OK, "HTTP(S) support missing, rc=%d", rc);
+    const char *disabled[] = {"file", "ftp", "ws", "wss"};
+    for (size_t i = 0; i < sizeof(disabled) / sizeof(disabled[0]); ++i) {
+        rc = curl_unity_setopt_string(easy, CURLOPT_PROTOCOLS_STR, disabled[i]);
+        CHECK(rc == CURLE_UNSUPPORTED_PROTOCOL,
+              "expected %s to be disabled, rc=%d", disabled[i], rc);
+    }
+
     /* bridge: typed CURLOPT_PREREQFUNCTION / CURLOPT_PREREQDATA wrappers */
     int marker = 42;
     rc = curl_unity_setopt_prereq_function(easy, prereq_callback);
