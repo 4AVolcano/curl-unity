@@ -1,6 +1,6 @@
 # libcurl 跨平台编译指南 (Unity3D / P/Invoke)
 
-本指南基于 curl 源码 (rc-8.20.0) 编写，目标是将 libcurl 编译为 macOS / iOS / Windows / Android 四个平台的原生库，通过 P/Invoke 在 Unity3D (IL2CPP) 中使用。
+本指南使用仓库锁定的 curl 源码，目标是将 libcurl 编译为 macOS / iOS / Windows / Android 四个平台的原生库，通过 P/Invoke 在 Unity3D (IL2CPP) 中使用。
 
 编译目标特性：**HTTP/2** (nghttp2) + **HTTP/3** (ngtcp2 + nghttp3) + **OpenSSL** (v3.5.0+)
 
@@ -187,7 +187,10 @@ iOS 和 Android 的交叉编译会触发 CMake 的路径隔离机制（`CMAKE_FI
 -DUSE_NGTCP2=ON                   # 启用 HTTP/3 (ngtcp2 + nghttp3)
 
 # === 禁用不需要的协议（仅保留 HTTP/HTTPS）===
--DHTTP_ONLY=ON                    # 禁用 FTP/DICT/GOPHER/IMAP/POP3 等所有非 HTTP 协议
+-DCURL_DISABLE_DICT=ON -DCURL_DISABLE_FILE=ON -DCURL_DISABLE_FTP=ON -DCURL_DISABLE_GOPHER=ON
+-DCURL_DISABLE_IMAP=ON -DCURL_DISABLE_IPFS=ON -DCURL_DISABLE_MQTT=ON -DCURL_DISABLE_POP3=ON
+-DCURL_DISABLE_RTSP=ON -DCURL_DISABLE_SMTP=ON -DCURL_DISABLE_TELNET=ON -DCURL_DISABLE_TFTP=ON
+-DCURL_DISABLE_WEBSOCKETS=ON
 
 # === 禁用不需要的特性和可选依赖 ===
 -DCURL_DISABLE_LDAP=ON            # 禁用 LDAP
@@ -212,7 +215,7 @@ iOS 和 Android 的交叉编译会触发 CMake 的路径隔离机制（`CMAKE_FI
 -DCURL_LTO=ON                     # 启用 Link Time Optimization
 ```
 
-> **注意**：`HTTP_ONLY=ON` 已经会自动禁用非 HTTP 协议（FTP/DICT/GOPHER/IMAP/POP3/SMTP/TELNET/TFTP/RTSP/MQTT 等），无需再逐个设置对应的 `CURL_DISABLE_*`。
+> curl 8.23.0 起移除了 `HTTP_ONLY`。构建脚本逐项禁用其他协议，包括 WebSocket。CMake 输出的协议列表应为 `Protocols: http https`。
 
 ### 3.5 可选保留的特性
 
@@ -268,25 +271,12 @@ curl-unity/
 ### 4.1 下载依赖源码
 
 ```bash
-mkdir -p deps && cd deps
-
-# OpenSSL 3.5.0+
-git clone --depth 1 -b openssl-3.6 https://github.com/openssl/openssl
-
-# nghttp2
-git clone --depth 1 -b v1.68.x https://github.com/nghttp2/nghttp2
-
-# nghttp3
-git clone --depth 1 -b v1.15.0 https://github.com/ngtcp2/nghttp3
-
-# ngtcp2
-git clone --depth 1 -b v1.22.0 https://github.com/ngtcp2/ngtcp2
-
-# zlib（大部分平台系统自带，Android 需要）
-git clone --depth 1 -b v1.3.2 https://github.com/madler/zlib
+# 在仓库根目录获取当前分支锁定的依赖
+git submodule update --init
+git -C deps/nghttp3 submodule update --init lib/sfparse
 ```
 
-> 版本号请根据实际情况调整，确保 OpenSSL >= 3.5.0，ngtcp2 >= 1.12.0，nghttp3 >= 1.0.0。
+切换依赖版本后，首次本地构建使用 `--clean`，避免复用旧版静态库。
 
 ### 4.2 通用编译顺序
 
@@ -411,7 +401,7 @@ cmake --install $PROJECT_ROOT/build/$PLATFORM/ngtcp2
 #### 5.1.5 编译 libcurl
 
 ```bash
-cmake -B $PROJECT_ROOT/build/$PLATFORM/curl -S $PROJECT_ROOT/curl -G Ninja \
+cmake -B $PROJECT_ROOT/build/$PLATFORM/curl -S $DEPS_SRC/curl -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX=$PREFIX \
   -DCMAKE_OSX_ARCHITECTURES=arm64 \
@@ -434,7 +424,10 @@ cmake -B $PROJECT_ROOT/build/$PLATFORM/curl -S $PROJECT_ROOT/curl -G Ninja \
   -DENABLE_IPV6=ON \
   -DUSE_NGHTTP2=ON \
   -DUSE_NGTCP2=ON \
-  -DHTTP_ONLY=ON \
+  -DCURL_DISABLE_DICT=ON -DCURL_DISABLE_FILE=ON -DCURL_DISABLE_FTP=ON -DCURL_DISABLE_GOPHER=ON \
+  -DCURL_DISABLE_IMAP=ON -DCURL_DISABLE_IPFS=ON -DCURL_DISABLE_MQTT=ON -DCURL_DISABLE_POP3=ON \
+  -DCURL_DISABLE_RTSP=ON -DCURL_DISABLE_SMTP=ON -DCURL_DISABLE_TELNET=ON -DCURL_DISABLE_TFTP=ON \
+  -DCURL_DISABLE_WEBSOCKETS=ON \
   -DCURL_USE_LIBPSL=OFF \
   -DCURL_USE_LIBSSH2=OFF \
   -DCURL_ZLIB=ON \
@@ -550,7 +543,7 @@ nghttp3、ngtcp2 同理，但注意静态库参数不同：nghttp3/ngtcp2 使用
 iOS 上 libcurl 本身也编译为静态库：
 
 ```bash
-cmake -B $PROJECT_ROOT/build/$PLATFORM/curl -S $PROJECT_ROOT/curl -G Ninja \
+cmake -B $PROJECT_ROOT/build/$PLATFORM/curl -S $DEPS_SRC/curl -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX=$PREFIX \
   -DCMAKE_SYSTEM_NAME=iOS \
@@ -576,7 +569,10 @@ cmake -B $PROJECT_ROOT/build/$PLATFORM/curl -S $PROJECT_ROOT/curl -G Ninja \
   -DENABLE_IPV6=ON \
   -DUSE_NGHTTP2=ON \
   -DUSE_NGTCP2=ON \
-  -DHTTP_ONLY=ON \
+  -DCURL_DISABLE_DICT=ON -DCURL_DISABLE_FILE=ON -DCURL_DISABLE_FTP=ON -DCURL_DISABLE_GOPHER=ON \
+  -DCURL_DISABLE_IMAP=ON -DCURL_DISABLE_IPFS=ON -DCURL_DISABLE_MQTT=ON -DCURL_DISABLE_POP3=ON \
+  -DCURL_DISABLE_RTSP=ON -DCURL_DISABLE_SMTP=ON -DCURL_DISABLE_TELNET=ON -DCURL_DISABLE_TFTP=ON \
+  -DCURL_DISABLE_WEBSOCKETS=ON \
   -DCURL_USE_LIBPSL=OFF \
   -DCURL_USE_LIBSSH2=OFF \
   -DCURL_ZLIB=ON \
@@ -700,7 +696,10 @@ cmake -B %PROJECT_ROOT%\build\%PLATFORM%\curl -S %DEPS_SRC%\curl -G Ninja ^
   -DENABLE_IPV6=ON ^
   -DUSE_NGHTTP2=ON ^
   -DUSE_NGTCP2=ON ^
-  -DHTTP_ONLY=ON ^
+  -DCURL_DISABLE_DICT=ON -DCURL_DISABLE_FILE=ON -DCURL_DISABLE_FTP=ON -DCURL_DISABLE_GOPHER=ON ^
+  -DCURL_DISABLE_IMAP=ON -DCURL_DISABLE_IPFS=ON -DCURL_DISABLE_MQTT=ON -DCURL_DISABLE_POP3=ON ^
+  -DCURL_DISABLE_RTSP=ON -DCURL_DISABLE_SMTP=ON -DCURL_DISABLE_TELNET=ON -DCURL_DISABLE_TFTP=ON ^
+  -DCURL_DISABLE_WEBSOCKETS=ON ^
   -DCURL_USE_LIBPSL=OFF ^
   -DCURL_USE_LIBSSH2=OFF ^
   -DCURL_ZLIB=ON ^
@@ -879,7 +878,7 @@ cmake --install $PROJECT_ROOT/build/$PLATFORM/nghttp2
 #### 5.4.4 编译 libcurl (Android)
 
 ```bash
-cmake -B $PROJECT_ROOT/build/$PLATFORM/curl -S $PROJECT_ROOT/curl -G Ninja \
+cmake -B $PROJECT_ROOT/build/$PLATFORM/curl -S $DEPS_SRC/curl -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX=$PREFIX \
   -DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN \
@@ -904,7 +903,10 @@ cmake -B $PROJECT_ROOT/build/$PLATFORM/curl -S $PROJECT_ROOT/curl -G Ninja \
   -DENABLE_IPV6=ON \
   -DUSE_NGHTTP2=ON \
   -DUSE_NGTCP2=ON \
-  -DHTTP_ONLY=ON \
+  -DCURL_DISABLE_DICT=ON -DCURL_DISABLE_FILE=ON -DCURL_DISABLE_FTP=ON -DCURL_DISABLE_GOPHER=ON \
+  -DCURL_DISABLE_IMAP=ON -DCURL_DISABLE_IPFS=ON -DCURL_DISABLE_MQTT=ON -DCURL_DISABLE_POP3=ON \
+  -DCURL_DISABLE_RTSP=ON -DCURL_DISABLE_SMTP=ON -DCURL_DISABLE_TELNET=ON -DCURL_DISABLE_TFTP=ON \
+  -DCURL_DISABLE_WEBSOCKETS=ON \
   -DCURL_USE_LIBPSL=OFF \
   -DCURL_USE_LIBSSH2=OFF \
   -DCURL_ZLIB=ON \
@@ -1082,8 +1084,8 @@ public static class CurlNative
 ```bash
 ./curl --version
 
-# 应该看到类似输出：
-# curl 8.20.0 (aarch64-apple-darwin) libcurl/8.20.0 OpenSSL/3.5.0 nghttp2/1.65.0 ngtcp2/1.12.0 nghttp3/1.7.0
+# 直接从 curl 正式 Git 标签构建时，版本字符串可能带有 -DEV 后缀。
+# curl 8.24.0-DEV (aarch64-apple-darwin) libcurl/8.24.0-DEV OpenSSL/3.5.10 zlib/1.2.12 nghttp2/1.71.0 ngtcp2/1.26.0 nghttp3/1.19.0
 # Protocols: http https
 # Features: alt-svc AsynchDNS HSTS HTTP2 HTTP3 HTTPS-proxy IPv6 Largefile libz SSL threadsafe UnixSockets
 ```
