@@ -11,7 +11,7 @@ REM   --clean              Clean build directory before building
 REM   --win-min <hex>      Minimum Windows version (default: 0x0601 = Win7 SP1)
 REM
 REM Prerequisites:
-REM   Visual Studio 2017+ (C++ desktop workload)
+REM   Visual Studio 2022 for Windows 7 (CI: MSVC 14.44, SDK 10.0.22621.0)
 REM   CMake, Ninja, Perl (for OpenSSL), Git
 REM ============================================================
 setlocal enabledelayedexpansion
@@ -70,7 +70,7 @@ if "%ARCH%"=="x64" (
 set "PREFIX=%PROJECT_ROOT%\build\%PLATFORM%\install"
 REM Build every Release target with /MT, including the libraries linked into the DLL.
 set "CMAKE_CRT=-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"
-REM Older local installs contain /MD archives. Reuse only a verified /MT build.
+REM Reuse only a verified /MT build from the same Windows toolchain.
 set "CRT_STAMP=%PREFIX%\.static-crt"
 
 REM ============================================================
@@ -97,6 +97,7 @@ echo ========================================
 echo   libcurl Windows build
 echo   Arch: %ARCH% (%PLATFORM%)
 echo   Min:  %WIN_MIN_VER%
+echo   MSVC: %VCToolsVersion%  SDK: %WindowsSDKVersion%
 echo   Root: %PROJECT_ROOT%
 echo ========================================
 
@@ -107,6 +108,15 @@ if "%CLEAN%"=="1" (
 
 if not exist "%PREFIX%\lib" mkdir "%PREFIX%\lib"
 if not exist "%PREFIX%\include" mkdir "%PREFIX%\include"
+
+REM Old /MT stamps were empty. Invalidate them and any mismatched archives.
+set "BUILD_ID=%VCToolsVersion%-%WindowsSDKVersion%-%WIN_MIN_VER%"
+set "CACHED_ID="
+if exist "%CRT_STAMP%" set /p "CACHED_ID=" < "%CRT_STAMP%"
+if not "%CACHED_ID%"=="%BUILD_ID%" if exist "%CRT_STAMP%" (
+    del /q "%CRT_STAMP%"
+    if exist "%CRT_STAMP%" goto :error
+)
 
 REM ============================================================
 REM Build zlib
@@ -145,7 +155,7 @@ REM ============================================================
 REM Build OpenSSL
 REM ============================================================
 :build_openssl
-if exist "%PREFIX%\lib\libssl.lib" if exist "%PREFIX%\lib\libcrypto.lib" (
+if exist "%CRT_STAMP%" if exist "%PREFIX%\lib\libssl.lib" if exist "%PREFIX%\lib\libcrypto.lib" (
     echo [SKIP] OpenSSL already built
     goto :build_nghttp2
 )
@@ -432,7 +442,7 @@ if not errorlevel 1 (
     echo [ERROR] Unexpected dynamic CRT dependency in libcurl_unity.dll
     goto :error
 )
-type nul > "%CRT_STAMP%"
+> "%CRT_STAMP%" echo %BUILD_ID%
 
 REM Clean intermediate files (keep .lib for linking)
 del /q "%DLL_OUT%\curl_unity_bridge.obj" 2>nul
